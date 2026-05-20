@@ -1,0 +1,160 @@
+// ─── HireSense AI - Prisma Schema ────────────────────────────
+// This schema defines all database models for the recruitment platform.
+// It connects to Supabase PostgreSQL via the DATABASE_URL env variable.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL") // Used for migrations (bypasses connection pooler)
+}
+
+// ─── User Model ──────────────────────────────────────────────
+// Stores both candidates and recruiters. Role-based access control.
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  password  String
+  name      String
+  role      Role     @default(CANDIDATE)
+  avatar    String?
+  phone     String?
+  location  String?
+  bio       String?
+  skills    String[] // Array of skill strings
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  jobs         Job[]           @relation("RecruiterJobs")
+  applications Application[]   @relation("CandidateApplications")
+  resumes      Resume[]        @relation("CandidateResumes")
+  interviews   InterviewReport[] @relation("CandidateInterviews")
+
+  @@map("users")
+}
+
+enum Role {
+  CANDIDATE
+  RECRUITER
+  ADMIN
+}
+
+// ─── Job Model ───────────────────────────────────────────────
+// Job postings created by recruiters.
+model Job {
+  id           String   @id @default(uuid())
+  title        String
+  company      String
+  description  String
+  requirements String[] // Array of requirement strings
+  skills       String[] // Required skills for matching
+  location     String
+  salary       String?
+  type         JobType  @default(FULL_TIME)
+  experience   String?  // e.g., "2-5 years"
+  status       JobStatus @default(OPEN)
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  recruiterId  String   @map("recruiter_id")
+  recruiter    User     @relation("RecruiterJobs", fields: [recruiterId], references: [id], onDelete: Cascade)
+  applications Application[]
+
+  @@map("jobs")
+}
+
+enum JobType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+  INTERNSHIP
+  REMOTE
+}
+
+enum JobStatus {
+  OPEN
+  CLOSED
+  DRAFT
+}
+
+// ─── Application Model ──────────────────────────────────────
+// Tracks candidate applications to jobs with AI-generated scores.
+model Application {
+  id            String            @id @default(uuid())
+  status        ApplicationStatus @default(PENDING)
+  atsScore      Float?            @map("ats_score")     // AI-generated ATS score (0-100)
+  matchScore    Float?            @map("match_score")   // Skill match percentage
+  aiSummary     String?           @map("ai_summary")    // AI-generated candidate summary
+  coverLetter   String?           @map("cover_letter")
+  createdAt     DateTime          @default(now()) @map("created_at")
+  updatedAt     DateTime          @updatedAt @map("updated_at")
+
+  // Relations
+  candidateId   String   @map("candidate_id")
+  candidate     User     @relation("CandidateApplications", fields: [candidateId], references: [id], onDelete: Cascade)
+  jobId         String   @map("job_id")
+  job           Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  resumeId      String?  @map("resume_id")
+  resume        Resume?  @relation(fields: [resumeId], references: [id])
+
+  @@unique([candidateId, jobId]) // Prevent duplicate applications
+  @@map("applications")
+}
+
+enum ApplicationStatus {
+  PENDING
+  REVIEWED
+  SHORTLISTED
+  INTERVIEWED
+  ACCEPTED
+  REJECTED
+}
+
+// ─── Resume Model ────────────────────────────────────────────
+// Stores uploaded resumes with parsed content and AI analysis.
+model Resume {
+  id            String   @id @default(uuid())
+  fileName      String   @map("file_name")
+  filePath      String   @map("file_path")
+  fileSize      Int      @map("file_size")
+  parsedText    String?  @map("parsed_text")     // Extracted text from PDF
+  skills        String[]                          // AI-extracted skills
+  experience    String?                           // AI-extracted experience summary
+  education     String?                           // AI-extracted education
+  atsScore      Float?   @map("ats_score")        // Overall ATS score
+  aiAnalysis    Json?    @map("ai_analysis")      // Full AI analysis JSON
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  candidateId   String   @map("candidate_id")
+  candidate     User     @relation("CandidateResumes", fields: [candidateId], references: [id], onDelete: Cascade)
+  applications  Application[]
+
+  @@map("resumes")
+}
+
+// ─── Interview Report Model ─────────────────────────────────
+// AI-generated interview questions and evaluation reports.
+model InterviewReport {
+  id            String   @id @default(uuid())
+  jobTitle      String   @map("job_title")
+  questions     Json     // Array of AI-generated interview questions
+  answers       Json?    // Candidate's answers (if practiced)
+  feedback      Json?    // AI feedback on answers
+  score         Float?   // Overall interview readiness score
+  difficulty    String   @default("medium")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  // Relations
+  candidateId   String   @map("candidate_id")
+  candidate     User     @relation("CandidateInterviews", fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@map("interview_reports")
+}
